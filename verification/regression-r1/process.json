@@ -1,0 +1,28 @@
+{
+  "time": "2026-11-27T02:10:34+08:00",
+  "pid": 18844,
+  "controller_pid": 23852,
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\audit-identity\\env\\Scripts\\python.exe",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "test/test_identity.py",
+    "test/test_audit.py",
+    "test/test_cache.py",
+    "test/service",
+    "test/format",
+    "test/dependency_source/test_pylock.py",
+    "--skip-online",
+    "-o",
+    "addopts=",
+    "-o",
+    "cache_dir=D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest-cache",
+    "--basetemp",
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest",
+    "--disable-socket",
+    "--allow-hosts=127.0.0.1,::1"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\replay-source"
+}

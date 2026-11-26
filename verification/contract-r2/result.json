@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\audit-identity\\env\\Scripts\\python.exe",
+    "-B",
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\contract_checks_r2.py"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1",
+  "exit_code": 1,
+  "fixture_correction": "JSON formatter requires explicit output_desc/output_aliases; only caller fixed, product and asserted semantics unchanged",
+  "previous": "contract-r1"
+}

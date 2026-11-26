@@ -1,0 +1,20 @@
+...............................ssss..................................... [ 47%]
+.sssss..............ss.................................................. [ 95%]
+.......                                                                  [100%]
+============================== warnings summary ===============================
+..\..\..\runtime-tasks\audit-identity\env\Lib\site-packages\_pytest\python.py:144
+  D:\hc\userFeedback\cache\execution-security30-20261125-r1\runtime-tasks\audit-identity\env\Lib\site-packages\_pytest\python.py:144: PytestRemovedIn10Warning: Passing a non-Collection iterable to parametrize is deprecated.
+  Test: test/test_audit.py::test_audit_dedupes_aliases, argvalues type: permutations
+  Please convert to a list or tuple.
+  See https://docs.pytest.org/en/stable/deprecations.html#parametrize-iterators
+    metafunc.parametrize(*marker.args, **marker.kwargs, _param_mark=marker)
+
+..\..\..\runtime-tasks\audit-identity\env\Lib\site-packages\_pytest\python.py:144
+  D:\hc\userFeedback\cache\execution-security30-20261125-r1\runtime-tasks\audit-identity\env\Lib\site-packages\_pytest\python.py:144: PytestRemovedIn10Warning: Passing a non-Collection iterable to parametrize is deprecated.
+  Test: test/test_audit.py::test_audit_dedupes_aliases_by_id, argvalues type: permutations
+  Please convert to a list or tuple.
+  See https://docs.pytest.org/en/stable/deprecations.html#parametrize-iterators
+    metafunc.parametrize(*marker.args, **marker.kwargs, _param_mark=marker)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+140 passed, 11 skipped, 2 warnings in 7.83s

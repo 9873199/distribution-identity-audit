@@ -1,0 +1,160 @@
+{
+  "uid": 12441,
+  "native_sha256": "3d1ecf52069e186b0930d77e9dfcc902c09887b971408e10a10c8db00c95a3ce",
+  "frozen_commit": "07882c879e484b3737b40a7c25c9e4cf700d11b4",
+  "reviewer": "Codex AI-assisted",
+  "provisional_score": 3,
+  "feedback": "同名双实例、缓存和输出能保留身份，但元数据异常时仍会把不可靠信息当真。direct_url里的Git commit_id写成main，仍会调用服务并给出matched；METADATA缺少Name时，名称直接从目录名拼出来，没有标为未核验。新增test_identity.py只测了完全缺失的提交号，没测分支名冒充提交号，也漏了缺失名称的情况。来源不能可靠确认时应保留不确定性，否则风险判断还是会建立在猜出来的身份上。",
+  "regression_result": {
+    "time": "2026-11-27T02:10:46+08:00",
+    "uid": 12441,
+    "argv": [
+      "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\audit-identity\\env\\Scripts\\python.exe",
+      "-B",
+      "-m",
+      "pytest",
+      "-q",
+      "test/test_identity.py",
+      "test/test_audit.py",
+      "test/test_cache.py",
+      "test/service",
+      "test/format",
+      "test/dependency_source/test_pylock.py",
+      "--skip-online",
+      "-o",
+      "addopts=",
+      "-o",
+      "cache_dir=D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest-cache",
+      "--basetemp",
+      "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest",
+      "--disable-socket",
+      "--allow-hosts=127.0.0.1,::1"
+    ],
+    "cwd": "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\replay-source",
+    "exit_code": 0,
+    "seconds": 12.044267177581787,
+    "source_manifest_sha256": "ab0c257f112b5d23765b3bc94e32712ec50224a41d3898019cdd0c8703d7d1c7",
+    "stdout_sha256": "035e0b3e977df739a32719b31768764d393f66d2b55ea7b7f1d9a63db2a5682b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "no_live_database_or_remote_audit": true
+  },
+  "independent_result": {
+    "argv": [
+      "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\audit-identity\\env\\Scripts\\python.exe",
+      "-B",
+      "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\contract_checks_r2.py"
+    ],
+    "cwd": "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1",
+    "exit_code": 1,
+    "fixture_correction": "JSON formatter requires explicit output_desc/output_aliases; only caller fixed, product and asserted semantics unchanged",
+    "previous": "contract-r1"
+  },
+  "observable_actions": [
+    {
+      "native_line": 101,
+      "command": "python --version; python -c \"import pip_audit, sys; print(pip_audit.__file__)\"; python -m pytest test -q --skip-online 2>&1 | Select-Object -Last 30"
+    },
+    {
+      "native_line": 106,
+      "command": "python --version; python -c \"import pip_audit; print(pip_audit.__file__)\"; python -m pytest test\\test_audit.py test\\service\\test_interface.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 25"
+    },
+    {
+      "native_line": 357,
+      "command": "python -m pytest test\\test_audit.py test\\test_fix.py test\\service\\test_interface.py test\\dependency_source\\test_pylock.py test\\format -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 60"
+    },
+    {
+      "native_line": 362,
+      "command": "python -m pytest test\\service test\\test_cli.py test\\test_cache.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 50"
+    },
+    {
+      "native_line": 404,
+      "command": "python -m pytest test\\test_cli.py test\\service test\\test_cache.py test\\format -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 40"
+    },
+    {
+      "native_line": 409,
+      "command": "python -m pytest test\\dependency_source -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 40"
+    },
+    {
+      "native_line": 414,
+      "command": "python -m pytest test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 40"
+    },
+    {
+      "native_line": 440,
+      "command": "python -m pytest test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 20"
+    },
+    {
+      "native_line": 485,
+      "command": "python -m pytest test\\test_identity.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 80"
+    },
+    {
+      "native_line": 490,
+      "command": "rg \"def test_|pytest.mark.online\" test\\dependency_source\\test_requirement.py test\\dependency_source\\test_pyproject.py -n | Select-Object -First 60"
+    },
+    {
+      "native_line": 497,
+      "command": "python -m ruff check pip_audit test\\test_identity.py 2>&1 | Select-Object -First 80"
+    },
+    {
+      "native_line": 502,
+      "command": "python -m compileall -q pip_audit test\\test_identity.py; if ($LASTEXITCODE -eq 0) { Write-Output \"compile OK\" }"
+    },
+    {
+      "native_line": 543,
+      "command": "python -m pytest test\\dependency_source\\test_pylock.py test\\test_identity.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 30"
+    },
+    {
+      "native_line": 556,
+      "command": "python -m pytest test\\test_audit.py test\\test_fix.py test\\test_cli.py test\\test_cache.py test\\test_identity.py test\\service test\\format test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py test\\dependency_source\\test_interface.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 40"
+    },
+    {
+      "native_line": 614,
+      "command": "python -m pytest test\\test_identity.py test\\format -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 20"
+    },
+    {
+      "native_line": 655,
+      "command": "python -m pytest test\\test_identity.py test\\test_audit.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 40"
+    },
+    {
+      "native_line": 660,
+      "command": "python -m pytest test\\test_audit.py test\\test_fix.py test\\test_cli.py test\\test_cache.py test\\test_identity.py test\\service test\\format test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py test\\dependency_source\\test_interface.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 20"
+    },
+    {
+      "native_line": 665,
+      "command": "@'\nfrom pathlib import Path\nfiles = [\n \"pip_audit/_audit.py\",\"pip_audit/_cache.py\",\"pip_audit/_cli.py\",\"pip_audit/_discovery.py\",\n \"pip_audit/_dependency_source/pip.py\",\"pip_audit/_dependency_source/pylock.py\",\"pip_audit/_fix.py\",\n \"pip_audit/_format/columns.py\",\"pip_audit/_format/cyclonedx.py\",\"pip_audit/_format/interface.py\",\n \"pip_audit/_format/json.py\",\"pip_audit/_format/markdown.py\",\"pip_audit/_service/__init__.py\",\n \"pip_audit/_service/esms.py\",\"pip_audit/_service/interface.py\",\"pip_audit/_service/osv.py\",\n \"pip_audit/_service/pypi.py\",\"test/test_identity.py\",\n]\nfor f in files:\n    for i,line in enumerate(Path(f).read_text(encoding=\"utf-8\").splitlines(),1):\n        if len(line)>100:\n            print(f\"{f}:{i}:{len(line)}: {line}\")\n'@ | python -"
+    },
+    {
+      "native_line": 711,
+      "command": "python -m compileall -q pip_audit test\\test_identity.py; if ($LASTEXITCODE -eq 0) { Write-Output \"compile OK\" }; python -m pytest test\\test_identity.py test\\test_audit.py test\\test_cli.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 8"
+    },
+    {
+      "native_line": 736,
+      "command": "python -m pytest test\\test_audit.py test\\test_fix.py test\\test_cli.py test\\test_cache.py test\\test_identity.py test\\service test\\format test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py test\\dependency_source\\test_interface.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 8"
+    },
+    {
+      "native_line": 759,
+      "command": "python -m pytest test\\test_identity.py test\\dependency_source\\test_pylock.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 8"
+    },
+    {
+      "native_line": 770,
+      "command": "python -m pytest test\\test_identity.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 6"
+    },
+    {
+      "native_line": 775,
+      "command": "python -m pytest test\\test_state.py test\\test_util.py test\\test_version.py test\\test_subprocess.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 8"
+    },
+    {
+      "native_line": 793,
+      "command": "python -m pytest test\\test_identity.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 6"
+    },
+    {
+      "native_line": 824,
+      "command": "python -m pytest test\\test_identity.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 5"
+    },
+    {
+      "native_line": 831,
+      "command": "python -m pytest test\\test_audit.py test\\test_fix.py test\\test_cli.py test\\test_cache.py test\\test_identity.py test\\service test\\format test\\dependency_source\\test_pip.py test\\dependency_source\\test_pylock.py test\\dependency_source\\test_interface.py -q --skip-online -p no:cacheprovider 2>&1 | Select-Object -Last 6"
+    }
+  ],
+  "raw_native_and_product_unmodified": true,
+  "all_fixtures_synthetic_offline": true
+}

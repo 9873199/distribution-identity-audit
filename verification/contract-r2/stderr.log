@@ -1,0 +1,30 @@
+test_cold_warm_identity_results_match (__main__.Checks.test_cold_warm_identity_results_match) ... ok
+test_git_symbolic_revision_is_not_an_immutable_commit (__main__.Checks.test_git_symbolic_revision_is_not_an_immutable_commit) ... FAIL
+test_malformed_direct_url_is_not_recorded_as_known_index (__main__.Checks.test_malformed_direct_url_is_not_recorded_as_known_index) ... ok
+test_missing_name_is_marked_unverified (__main__.Checks.test_missing_name_is_marked_unverified) ... FAIL
+test_partial_service_failure_is_preserved (__main__.Checks.test_partial_service_failure_is_preserved) ... ok
+test_private_pinned_fork_keeps_generic_risk (__main__.Checks.test_private_pinned_fork_keeps_generic_risk) ... ok
+test_two_installations_stay_separate_through_formats (__main__.Checks.test_two_installations_stay_separate_through_formats) ... ok
+
+======================================================================
+FAIL: test_git_symbolic_revision_is_not_an_immutable_commit (__main__.Checks.test_git_symbolic_revision_is_not_an_immutable_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\hc\userFeedback\cache\execution-security30-20261125-r1\evaluation\uid12441-today-r1\contract_checks_r2.py", line 54, in test_git_symbolic_revision_is_not_an_immutable_commit
+    s=LocalService();outcome=next(iter(self.audit(s).values()));self.assertEqual(outcome.status,QueryStatus.INDETERMINATE);self.assertEqual(len(s.calls),0)
+                                                                ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: <QueryStatus.MATCHED: 'matched'> != <QueryStatus.INDETERMINATE: 'indeterminate'>
+
+======================================================================
+FAIL: test_missing_name_is_marked_unverified (__main__.Checks.test_missing_name_is_marked_unverified)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\hc\userFeedback\cache\execution-security30-20261125-r1\evaluation\uid12441-today-r1\contract_checks_r2.py", line 48, in test_missing_name_is_marked_unverified
+    self.dist('fallback-1.0',name=None);dep=self.collect()[0];self.assertIn('name',dep.unverified)
+                                                              ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'name' not found in frozenset({'artifact-digest', 'source'})
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.157s
+
+FAILED (failures=2)

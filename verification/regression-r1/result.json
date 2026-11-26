@@ -1,0 +1,33 @@
+{
+  "time": "2026-11-27T02:10:46+08:00",
+  "uid": 12441,
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\audit-identity\\env\\Scripts\\python.exe",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "test/test_identity.py",
+    "test/test_audit.py",
+    "test/test_cache.py",
+    "test/service",
+    "test/format",
+    "test/dependency_source/test_pylock.py",
+    "--skip-online",
+    "-o",
+    "addopts=",
+    "-o",
+    "cache_dir=D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest-cache",
+    "--basetemp",
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\regression-r1\\tmp\\pytest",
+    "--disable-socket",
+    "--allow-hosts=127.0.0.1,::1"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\evaluation\\uid12441-today-r1\\replay-source",
+  "exit_code": 0,
+  "seconds": 12.044267177581787,
+  "source_manifest_sha256": "ab0c257f112b5d23765b3bc94e32712ec50224a41d3898019cdd0c8703d7d1c7",
+  "stdout_sha256": "035e0b3e977df739a32719b31768764d393f66d2b55ea7b7f1d9a63db2a5682b",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "no_live_database_or_remote_audit": true
+}
