@@ -15,7 +15,16 @@ from packaging.version import Version
 import pip_audit._fix as fix
 import pip_audit._service as service
 
-from .interface import VulnerabilityFormat, pypi_url, vuln_id_url
+from .interface import (
+    VulnerabilityFormat,
+    dep_has_identity,
+    identity_dict,
+    is_enriched,
+    pypi_url,
+    result_evidence,
+    result_status,
+    vuln_id_url,
+)
 
 _OSC8_RE = re.compile(r"\033]8;;[^\033]*\033\\")
 
@@ -84,6 +93,9 @@ class ColumnsFormat(VulnerabilityFormat):
 
         See `VulnerabilityFormat.format`.
         """
+        if any(is_enriched(dep, vulns) for dep, vulns in result.items()):
+            return self._format_enriched(result, fixes)
+
         vuln_data: list[list[Any]] = []
         header = ["Name", "Version", "ID", "Fix Versions"]
         if fixes:
@@ -142,6 +154,109 @@ class ColumnsFormat(VulnerabilityFormat):
                 columns_string += row
 
         return columns_string
+
+    def _format_enriched(
+        self,
+        result: dict[service.Dependency, list[service.VulnerabilityResult]],
+        fixes: list[fix.FixVersion],
+    ) -> str:
+        header = [
+            "Name",
+            "Version",
+            "Status",
+            "ID",
+            "Fix Versions",
+            "Source",
+            "Location",
+            "Evidence",
+        ]
+        if fixes:
+            header.append("Applied Fix")
+        if self.output_aliases:
+            header.append("Aliases")
+        if self.output_desc:
+            header.append("Description")
+
+        rows: list[list[Any]] = [header]
+        for dep, vulns in result.items():
+            status = result_status(vulns)
+            applied_fix = next((f for f in fixes if f.dep == dep), None)
+            identity_notes: list[str] = []
+            if dep_has_identity(dep):
+                identity_notes.extend(getattr(dep, "identity").limitations())
+
+            if status is service.QueryStatus.MATCHED and len(vulns) > 0:
+                for vuln in vulns:
+                    notes = [
+                        *result_evidence(vulns),
+                        *identity_notes,
+                        *vuln.evidence_limitations,
+                    ]
+                    rows.append(
+                        self._format_enriched_row(
+                            dep,
+                            vuln,
+                            status,
+                            applied_fix,
+                            notes,
+                        )
+                    )
+                continue
+
+            notes = [*result_evidence(vulns), *identity_notes]
+            if dep.is_skipped():
+                notes.insert(0, cast(service.SkippedDependency, dep).skip_reason)
+            rows.append(
+                self._format_enriched_row(
+                    dep,
+                    None,
+                    status,
+                    applied_fix,
+                    notes,
+                )
+            )
+
+        vuln_strings, sizes = tabulate(rows)
+        vuln_strings.insert(1, " ".join("-" * x for x in sizes))
+        return "\n".join(vuln_strings)
+
+    def _format_enriched_row(
+        self,
+        dep: service.Dependency,
+        vuln: service.VulnerabilityResult | None,
+        status: service.QueryStatus,
+        applied_fix: fix.FixVersion | None,
+        notes: list[str],
+    ) -> list[Any]:
+        link = _osc8_link if sys.stdout.isatty() else lambda text, _url: text
+        if dep.is_skipped():
+            skipped = cast(service.SkippedDependency, dep)
+            version = getattr(skipped, "raw_version", None) or ""
+        else:
+            version = str(cast(service.ResolvedDependency, dep).version)
+
+        identity = identity_dict(dep) or {}
+        row: list[Any] = [
+            link(dep.canonical_name, pypi_url(dep.canonical_name)),
+            version,
+            status.value,
+            link(vuln.id, vuln_id_url(vuln.id)) if vuln is not None else "-",
+            self._format_fix_versions(vuln.fix_versions) if vuln is not None else "",
+            identity.get("source") or "",
+            identity.get("location") or "",
+            "; ".join(dict.fromkeys(n for n in notes if n)) or "-",
+        ]
+        if applied_fix is not None:
+            row.append(self._format_applied_fix(applied_fix))
+        if self.output_aliases:
+            row.append(
+                ", ".join(link(a, vuln_id_url(a)) for a in vuln.aliases)
+                if vuln is not None
+                else ""
+            )
+        if self.output_desc:
+            row.append(vuln.description if vuln is not None else "")
+        return row
 
     def _format_vuln(
         self,

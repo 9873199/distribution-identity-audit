@@ -6,14 +6,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from packaging.version import Version
 
 from pip_audit._service import (
     Dependency,
+    QueryResult,
+    QueryStatus,
     ResolvedDependency,
+    SourceCategory,
     VulnerabilityResult,
     VulnerabilityService,
 )
@@ -78,6 +81,17 @@ def resolve_fix_versions(
         if not vulns:
             continue
         dep = cast(ResolvedDependency, dep)
+        if dep.has_identity() and dep.source not in {
+            SourceCategory.PUBLIC_INDEX.value,
+            SourceCategory.INDEX.value,
+        }:
+            skip_reason = (
+                "advisory is scoped to a public package identity, not to this "
+                f"{dep.source} distribution; refusing to assume a public fix applies"
+            )
+            logger.debug(skip_reason)
+            yield SkippedFixVersion(dep, skip_reason)
+            continue
         try:
             version = _resolve_fix_version(service, dep, vulns, state)
             yield ResolvedFixVersion(dep, version)
@@ -114,7 +128,16 @@ def _resolve_fix_version(
 
         # We want to retrieve a version that potentially fixes all vulnerabilities
         current_version = max([get_earliest_fix_version(dep, v) for v in current_vulns])
-        _, current_vulns = service.query(ResolvedDependency(dep.name, current_version))
+        _, outcome = service.query(replace(dep, version=current_version))
+        if isinstance(outcome, QueryResult) and outcome.status in {
+            QueryStatus.QUERY_FAILED,
+            QueryStatus.INDETERMINATE,
+        }:
+            raise FixResolutionImpossible(
+                f"could not verify fix version {current_version} for {dep.name}: "
+                f"{outcome.error or '; '.join(outcome.evidence)}"
+            )
+        current_vulns = list(outcome)
     return current_version
 
 

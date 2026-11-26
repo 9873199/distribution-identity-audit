@@ -12,15 +12,17 @@ from typing import cast
 import requests
 from packaging.version import InvalidVersion, Version
 
-from pip_audit._cache import caching_session
+from pip_audit._cache import caching_session, scoped_url
 from pip_audit._service.interface import (
     ConnectionError,
     Dependency,
+    QueryResult,
+    QueryStatus,
     ResolvedDependency,
     ServiceError,
-    SkippedDependency,
     VulnerabilityResult,
     VulnerabilityService,
+    skipped_from,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,10 +57,19 @@ class PyPIService(VulnerabilityService):
         See `VulnerabilityService.query`.
         """
         if spec.is_skipped():
-            return spec, []
+            return spec, QueryResult(
+                [],
+                status=QueryStatus.INDETERMINATE,
+                service=self.name,
+                evidence=(getattr(spec, "skip_reason", "dependency was skipped"),),
+            )
         spec = cast(ResolvedDependency, spec)
 
-        url = f"https://pypi.org/pypi/{spec.canonical_name}/{str(spec.version)}/json"
+        url = scoped_url(
+            f"https://pypi.org/pypi/{spec.canonical_name}/{str(spec.version)}/json",
+            "pypi",
+            spec,
+        )
 
         try:
             response: requests.Response = self.session.get(url=url, timeout=self.timeout)
@@ -82,7 +93,12 @@ class PyPIService(VulnerabilityService):
                     f"{spec.canonical_name} ({spec.version})"
                 )
                 logger.debug(skip_reason)
-                return SkippedDependency(name=spec.name, skip_reason=skip_reason), []
+                return skipped_from(spec, skip_reason), QueryResult(
+                    [],
+                    status=QueryStatus.INDETERMINATE,
+                    service=self.name,
+                    evidence=(skip_reason,),
+                )
             raise ServiceError from http_error
 
         response_json = response.json()
@@ -91,7 +107,7 @@ class PyPIService(VulnerabilityService):
 
         # No `vulnerabilities` key means that there are no vulnerabilities for any version
         if vulns is None:
-            return spec, results
+            return spec, QueryResult(results, status=QueryStatus.NO_MATCH, service=self.name)
 
         for v in vulns:
             id = v["id"]
@@ -130,7 +146,14 @@ class PyPIService(VulnerabilityService):
                     description=description,
                     fix_versions=fix_versions,
                     published=self._parse_rfc3339(v.get("published")),
+                    service=self.name,
+                    identity_scope=self.scope(spec),
+                    evidence_limitations=self.advisory_limitations(spec),
                 )
             )
 
-        return spec, results
+        return spec, QueryResult(
+            results,
+            status=QueryStatus.MATCHED if results else QueryStatus.NO_MATCH,
+            service=self.name,
+        )

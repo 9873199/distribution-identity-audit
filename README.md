@@ -402,6 +402,24 @@ Found 2 known vulnerabilities in 1 package
 ]
 ```
 
+### Dependency identity and query outcomes
+
+When pip-audit can inspect a distribution's local metadata (`*.dist-info`,
+`direct_url.json`, or a PEP 751 lockfile), it records a per-instance identity:
+canonical name, version, installation location or lockfile locator, source
+category (public index, index with unverified provenance, VCS, directory,
+editable, URL, or local file), artifact digest, and any fields that could not be
+verified. Two distributions with the same name and version remain separate
+instances.
+
+Machine-readable outputs distinguish four query outcomes: `matched`,
+`no-match`, `indeterminate` (the source or version could not be determined), and
+`query-failed`. Advisories matched by a public service are scoped to the public
+ecosystem name/version and carry evidence limitations; they do not by themselves
+prove that a private fork or local checkout is affected or fixed. A partial
+service failure leaves other results intact but makes the overall exit status
+non-zero.
+
 Audit and attempt to automatically upgrade vulnerable dependencies:
 
 ```console

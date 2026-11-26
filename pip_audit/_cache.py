@@ -4,14 +4,18 @@ Caching middleware for `pip-audit`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import pip_api
 import requests
@@ -20,7 +24,13 @@ from cachecontrol.caches import FileCache
 from packaging.version import Version
 from platformdirs import user_cache_path
 
-from pip_audit._service.interface import ServiceError
+from pip_audit._service.interface import (
+    Dependency,
+    QueryResult,
+    QueryStatus,
+    ServiceError,
+    VulnerabilityResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +41,148 @@ _MINIMUM_PIP_VERSION = Version("20.1")
 _PIP_VERSION = Version(str(pip_api.PIP_VERSION))
 
 _PIP_AUDIT_LEGACY_INTERNAL_CACHE = Path.home() / ".pip-audit-cache"
+
+
+def identity_cache_key(service: str, dep: Dependency) -> str:
+    """
+    Build a cache scope key that includes the service and distribution identity.
+
+    Name and version alone are not enough: a private fork and a public release
+    can share both. The key deliberately includes the recorded location,
+    source, digest, commit, and unverified-field set when available.
+    """
+
+    identity = getattr(dep, "identity", None)
+    if identity is not None:
+        material = identity.fingerprint_material()
+    else:
+        material = {
+            "canonical_name": dep.canonical_name,
+            "version": getattr(dep, "version", None),
+        }
+    payload = json.dumps(
+        {"service": service, "identity": material},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def scoped_url(url: str, service: str, dep: Dependency) -> str:
+    """Add an opaque identity scope parameter to a service URL."""
+
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query["pip_audit_identity"] = identity_cache_key(service, dep)
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(sorted(query.items())), parts.fragment)
+    )
+
+
+class IdentityResultCache:
+    """
+    A small on-disk cache for query outcomes, scoped by service and identity.
+
+    Unlike the HTTP cache, this cache stores the already-parsed outcome
+    (including advisory applicability/evidence and the precise query status) so
+    a cold and warm audit cannot disagree about identity or status.
+    """
+
+    _RESULT_DIR = "pip-audit-results"
+
+    def __init__(self, cache_dir: Path, service: str):
+        self._service = service
+        self._root = Path(cache_dir) / self._RESULT_DIR / self._safe(service)
+
+    @staticmethod
+    def _safe(value: str) -> str:
+        return "".join(char if char.isalnum() or char in "._-" else "_" for char in value)
+
+    def _path(self, dep: Dependency) -> Path:
+        key = identity_cache_key(self._service, dep)
+        return self._root / key[:2] / f"{key[2:]}.json"
+
+    def get(self, dep: Dependency) -> QueryResult | None:
+        """Return a cached outcome, or ``None`` on a miss/corrupt entry."""
+
+        path = self._path(dep)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        try:
+            return self._deserialize(data)
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.debug(f"ignoring corrupt cached query result at {path}: {exc}")
+            return None
+
+    def set(self, dep: Dependency, result: QueryResult) -> None:
+        """Persist a successful/indeterminate outcome; never cache failures."""
+
+        if result.status is QueryStatus.QUERY_FAILED:
+            return
+        path = self._path(dep)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(
+                mode="w", encoding="utf-8", delete=False, dir=path.parent
+            ) as io:
+                json.dump(self._serialize(result), io, sort_keys=True)
+                io.flush()
+                os.fsync(io.fileno())
+            os.replace(io.name, path)
+        except OSError as exc:  # pragma: no cover
+            logger.debug(f"could not write cached query result at {path}: {exc}")
+
+    def _serialize(self, result: QueryResult) -> dict[str, Any]:
+        return {
+            "status": result.status.value,
+            "service": result.service,
+            "evidence": list(result.evidence),
+            "error": result.error,
+            "vulns": [
+                {
+                    "id": vuln.id,
+                    "description": vuln.description,
+                    "fix_versions": [str(version) for version in vuln.fix_versions],
+                    "aliases": sorted(vuln.aliases),
+                    "published": vuln.published.isoformat() if vuln.published else None,
+                    "service": vuln.service,
+                    "applicability": vuln.applicability,
+                    "identity_scope": vuln.identity_scope,
+                    "evidence_limitations": list(vuln.evidence_limitations),
+                }
+                for vuln in result
+            ],
+        }
+
+    def _deserialize(self, data: dict[str, Any]) -> QueryResult:
+        vulns = [
+            VulnerabilityResult(
+                id=vuln["id"],
+                description=vuln["description"],
+                fix_versions=[Version(version) for version in vuln["fix_versions"]],
+                aliases=set(vuln["aliases"]),
+                published=(
+                    datetime.fromisoformat(vuln["published"])
+                    if vuln.get("published")
+                    else None
+                ),
+                service=vuln.get("service"),
+                applicability=vuln.get("applicability", "name-version"),
+                identity_scope=vuln.get("identity_scope"),
+                evidence_limitations=tuple(vuln.get("evidence_limitations", [])),
+            )
+            for vuln in data["vulns"]
+        ]
+        return QueryResult(
+            vulns,
+            status=QueryStatus(data["status"]),
+            service=data.get("service"),
+            evidence=tuple(data.get("evidence", [])),
+            error=data.get("error"),
+        )
 
 
 def _get_pip_cache() -> Path:

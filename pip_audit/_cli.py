@@ -36,6 +36,8 @@ from pip_audit._service import EcosystemsService, OsvService, PyPIService
 from pip_audit._service.interface import ConnectionError as VulnServiceConnectionError
 from pip_audit._service.interface import (
     Dependency,
+    QueryResult,
+    QueryStatus,
     ResolvedDependency,
     SkippedDependency,
     VulnerabilityResult,
@@ -542,16 +544,27 @@ def audit() -> None:  # pragma: no cover
         # `--dry-run` only affects the auditor if `--fix` is also not supplied,
         # since the combination of `--dry-run` and `--fix` implies that the user
         # wants to dry-run the "fix" step instead of the "audit" step
-        auditor = Auditor(service, options=AuditOptions(dry_run=args.dry_run and not args.fix))
+        auditor = Auditor(
+            service,
+            options=AuditOptions(
+                dry_run=args.dry_run and not args.fix,
+                cache_dir=args.cache_dir,
+            ),
+        )
 
         result: dict[Dependency, list[VulnerabilityResult]] = {}
         pkg_count = 0
         vuln_count = 0
         skip_count = 0
+        indeterminate_count = 0
+        query_failed_count = 0
         vuln_ignore_count = 0
         vulns_to_ignore = set(args.ignore_vulns)
         try:
-            for spec, vulns in auditor.audit(source):
+            for spec, outcome in auditor.audit(source):
+                status = getattr(outcome, "status", None)
+                if not isinstance(status, QueryStatus):
+                    status = QueryStatus.MATCHED if outcome else QueryStatus.NO_MATCH
                 if spec.is_skipped():
                     spec = cast(SkippedDependency, spec)
                     if args.strict:
@@ -563,11 +576,39 @@ def audit() -> None:  # pragma: no cover
                     spec = cast(ResolvedDependency, spec)
                     logger.debug(f"Auditing {spec.name} ({spec.version})")
                     state.update_state(f"Auditing {spec.name} ({spec.version})")
+
+                if status is QueryStatus.QUERY_FAILED:
+                    query_failed_count += 1
+                    error = getattr(outcome, "error", None)
+                    logger.error(
+                        f"Could not audit {spec.canonical_name}: {error or 'query failed'}"
+                    )
+                elif status is QueryStatus.INDETERMINATE and not spec.is_skipped():
+                    indeterminate_count += 1
+                    evidence = getattr(outcome, "evidence", ())
+                    logger.warning(
+                        f"Could not determine a complete identity for {spec.canonical_name}: "
+                        f"{'; '.join(evidence) or 'source or version unavailable'}"
+                    )
+
+                vulns = list(outcome)
                 if vulns_to_ignore:
                     filtered_vulns = [v for v in vulns if not v.has_any_id(vulns_to_ignore)]
                     vuln_ignore_count += len(vulns) - len(filtered_vulns)
                     vulns = filtered_vulns
-                result[spec] = vulns
+                has_identity = getattr(spec, "has_identity", None)
+                if isinstance(outcome, QueryResult) or (
+                    callable(has_identity) and has_identity()
+                ):
+                    result[spec] = QueryResult(
+                        vulns,
+                        status=status,
+                        service=getattr(outcome, "service", None),
+                        evidence=getattr(outcome, "evidence", ()),
+                        error=getattr(outcome, "error", None),
+                    )
+                else:
+                    result[spec] = vulns
                 if len(vulns) > 0:
                     pkg_count += 1
                     vuln_count += len(vulns)
@@ -631,15 +672,39 @@ def audit() -> None:  # pragma: no cover
                 f"in {fixed_pkg_count} "
                 f"{'package' if fixed_pkg_count == 1 else 'packages'}"
             )
+        if query_failed_count:
+            summary_msg += (
+                f"; {query_failed_count} "
+                f"{'dependency' if query_failed_count == 1 else 'dependencies'} "
+                "could not be audited because the vulnerability service failed"
+            )
+        if indeterminate_count:
+            summary_msg += (
+                f"; {indeterminate_count} "
+                f"{'dependency' if indeterminate_count == 1 else 'dependencies'} "
+                "had an indeterminate identity"
+            )
         print(summary_msg, file=sys.stderr)
         with _output_io(args.output) as io:
             print(formatter.format(result, fixes), file=io)
-        if pkg_count != fixed_pkg_count:
+        if pkg_count != fixed_pkg_count or query_failed_count:
             sys.exit(1)
     else:
         summary_msg = "No known vulnerabilities found"
         if vuln_ignore_count:
             summary_msg += f", {vuln_ignore_count} ignored"
+        if query_failed_count:
+            summary_msg += (
+                f"; {query_failed_count} "
+                f"{'dependency' if query_failed_count == 1 else 'dependencies'} "
+                "could not be audited because the vulnerability service failed"
+            )
+        if indeterminate_count:
+            summary_msg += (
+                f"; {indeterminate_count} "
+                f"{'dependency' if indeterminate_count == 1 else 'dependencies'} "
+                "had an indeterminate identity"
+            )
 
         print(
             summary_msg,
@@ -647,6 +712,13 @@ def audit() -> None:  # pragma: no cover
         )
         # If our output format is a "manifest" format we always emit it,
         # even if nothing other than a dependency summary is present.
-        if skip_count > 0 or formatter.is_manifest:
+        if (
+            skip_count > 0
+            or indeterminate_count > 0
+            or query_failed_count > 0
+            or formatter.is_manifest
+        ):
             with _output_io(args.output) as io:
                 print(formatter.format(result, fixes), file=io)
+        if query_failed_count:
+            sys.exit(1)

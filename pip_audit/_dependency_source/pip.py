@@ -9,10 +9,13 @@ import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pip_api
+from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
+from pip_audit._discovery import discover_distributions
 from pip_audit._dependency_source import (
     DependencyFixError,
     DependencySource,
@@ -111,10 +114,61 @@ class PipSource(DependencySource):
 
         # The `pip list` call that underlies `pip_api` could fail for myriad reasons.
         # We collect them all into a single well-defined error.
+        dists: dict[str, Any] = {}
+        pip_error: Exception | None = None
         try:
-            for dist in pip_api.installed_distributions(
-                local=self._local, paths=list(self._paths)
-            ).values():
+            dists = pip_api.installed_distributions(local=self._local, paths=list(self._paths))
+        except Exception as e:
+            pip_error = e
+
+        # When pip gives us installation locations, prefer direct dist-info
+        # discovery. Unlike `pip list`'s name-keyed JSON, this preserves
+        # multiple distributions with the same name/version and lets us retain
+        # direct_url/RECORD provenance.
+        if self._paths:
+            # The user explicitly told us where to look. Scan every requested
+            # path so duplicate same-name distributions in different paths are
+            # not lost to pip list's name-keyed output.
+            locations = sorted({Path(path) for path in self._paths})
+        else:
+            locations = sorted(
+                {Path(dist.location) for dist in dists.values() if getattr(dist, "location", None)}
+            )
+        discovered: list[Dependency] = []
+        if locations:
+            discovered = list(
+                discover_distributions(
+                    locations, skip_editable=self._skip_editable, state=self.state
+                )
+            )
+            yield from discovered
+
+        if pip_error is not None:
+            if discovered:
+                logger.warning(
+                    "`pip list` failed, continuing with dist-info discovery only: "
+                    f"{pip_error}"
+                )
+            else:
+                raise PipSourceError("failed to list installed distributions") from pip_error
+
+        discovered_keys = {
+            (
+                dep.canonical_name,
+                str(dep.version) if isinstance(dep, ResolvedDependency) else dep.raw_version,
+            )
+            for dep in discovered
+        }
+
+        for dist in dists.values():
+            # Packages discovered from their dist-info are already represented,
+            # including duplicates that `pip list` collapsed by name.
+            if getattr(dist, "location", None):
+                key = (canonicalize_name(dist.name), str(dist.version))
+                if key in discovered_keys:
+                    continue
+
+            try:
                 dep: Dependency
                 if dist.editable and self._skip_editable:
                     dep = SkippedDependency(
@@ -132,8 +186,8 @@ class PipSource(DependencySource):
                         logger.debug(skip_reason)
                         dep = SkippedDependency(name=dist.name, skip_reason=skip_reason)
                 yield dep
-        except Exception as e:
-            raise PipSourceError("failed to list installed distributions") from e
+            except Exception as e:
+                raise PipSourceError("failed to list installed distributions") from e
 
     def fix(self, fix_version: ResolvedFixVersion) -> None:
         """

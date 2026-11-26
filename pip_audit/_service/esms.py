@@ -14,10 +14,12 @@ import requests
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from pip_audit._cache import caching_session
+from pip_audit._cache import caching_session, identity_cache_key
 from pip_audit._service.interface import (
     ConnectionError,
     Dependency,
+    QueryResult,
+    QueryStatus,
     ResolvedDependency,
     ServiceError,
     VulnerabilityID,
@@ -60,12 +62,18 @@ class EcosystemsService(VulnerabilityService):
         url = "https://advisories.ecosyste.ms/api/v1/advisories"
 
         if spec.is_skipped():
-            return spec, []
+            return spec, QueryResult(
+                [],
+                status=QueryStatus.INDETERMINATE,
+                service=self.name,
+                evidence=(getattr(spec, "skip_reason", "dependency was skipped"),),
+            )
         spec = cast(ResolvedDependency, spec)
 
         query = {
             "ecosystem": "pypi",
             "package_name": spec.canonical_name,
+            "pip_audit_identity": identity_cache_key("esms", spec),
         }
 
         try:
@@ -86,7 +94,7 @@ class EcosystemsService(VulnerabilityService):
         results: list[VulnerabilityResult] = []
         response_json = response.json()
         if not response_json:
-            return spec, results
+            return spec, QueryResult(results, status=QueryStatus.NO_MATCH, service=self.name)
 
         vuln: dict[str, Any]
         for vuln in response_json:
@@ -149,7 +157,14 @@ class EcosystemsService(VulnerabilityService):
                     description=description,
                     fix_versions=sorted(fix_versions),
                     published=self._parse_rfc3339(vuln.get("published")),
+                    service=self.name,
+                    identity_scope=self.scope(spec, ecosystem="pypi"),
+                    evidence_limitations=self.advisory_limitations(spec),
                 )
             )
 
-        return spec, results
+        return spec, QueryResult(
+            results,
+            status=QueryStatus.MATCHED if results else QueryStatus.NO_MATCH,
+            service=self.name,
+        )

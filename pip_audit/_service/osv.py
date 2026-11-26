@@ -12,10 +12,12 @@ from typing import Any, cast
 import requests
 from packaging.version import Version
 
-from pip_audit._cache import caching_session
+from pip_audit._cache import caching_session, scoped_url
 from pip_audit._service.interface import (
     ConnectionError,
     Dependency,
+    QueryResult,
+    QueryStatus,
     ResolvedDependency,
     ServiceError,
     VulnerabilityResult,
@@ -59,7 +61,12 @@ class OsvService(VulnerabilityService):
         See `VulnerabilityService.query`.
         """
         if spec.is_skipped():
-            return spec, []
+            return spec, QueryResult(
+                [],
+                status=QueryStatus.INDETERMINATE,
+                service=self.name,
+                evidence=(getattr(spec, "skip_reason", "dependency was skipped"),),
+            )
         spec = cast(ResolvedDependency, spec)
 
         query = {
@@ -68,7 +75,7 @@ class OsvService(VulnerabilityService):
         }
         try:
             response: requests.Response = self.session.post(
-                url=self.osv_url,
+                url=scoped_url(self.osv_url, "osv", spec),
                 data=json.dumps(query),
                 timeout=self.timeout,
             )
@@ -85,7 +92,7 @@ class OsvService(VulnerabilityService):
         results: list[VulnerabilityResult] = []
         response_json = response.json()
         if not response_json:
-            return spec, results
+            return spec, QueryResult(results, status=QueryStatus.NO_MATCH, service=self.name)
 
         vuln: dict[str, Any]
         for vuln in response_json["vulns"]:
@@ -155,7 +162,14 @@ class OsvService(VulnerabilityService):
                     description=description,
                     fix_versions=fix_versions,
                     published=self._parse_rfc3339(vuln.get("published")),
+                    service=self.name,
+                    identity_scope=self.scope(spec),
+                    evidence_limitations=self.advisory_limitations(spec),
                 )
             )
 
-        return spec, results
+        return spec, QueryResult(
+            results,
+            status=QueryStatus.MATCHED if results else QueryStatus.NO_MATCH,
+            service=self.name,
+        )

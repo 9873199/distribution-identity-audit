@@ -7,12 +7,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import tomli
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from pip_audit._dependency_source import DependencyFixError, DependencySource, DependencySourceError
 from pip_audit._fix import ResolvedFixVersion
 from pip_audit._service import Dependency, ResolvedDependency
-from pip_audit._service.interface import SkippedDependency
+from pip_audit._service.interface import SkippedDependency, SourceCategory, is_public_artifact_url
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +65,11 @@ class PyLockSource(DependencySource):
             raise PyLockSourceError(f"{filename}: missing packages in lockfile")
 
         try:
-            yield from self._collect_from_packages(packages)
+            yield from self._collect_from_packages(packages, filename)
         except PyLockSourceError as e:
             raise PyLockSourceError(f"{filename}: {e}") from e
 
-    def _collect_from_packages(self, packages: list[dict]) -> Iterator[Dependency]:
+    def _collect_from_packages(self, packages: list[dict], filename: Path) -> Iterator[Dependency]:
         """
         Collect dependencies from a list of packages.
 
@@ -80,13 +80,189 @@ class PyLockSource(DependencySource):
             if not name:
                 raise PyLockSourceError(f"invalid package #{idx}: no name")
 
+            locator = f"{filename}#packages[{idx}]"
             version = package.get("version")
-            if version:
-                yield ResolvedDependency(name, Version(version))
-            else:
+            raw_version = str(version) if version is not None else None
+            source, source_url, artifact_digest, vcs_commit, editable, unverified = (
+                self._identity_from_package(package)
+            )
+
+            if raw_version is None:
                 # Versions are optional in PEP 751, e.g. for source tree specifiers.
                 # We mark these as skipped.
-                yield SkippedDependency(name, "no version specified")
+                yield SkippedDependency(
+                    name,
+                    "no version specified",
+                    raw_version=None,
+                    location=locator,
+                    location_kind="lock",
+                    source=source,
+                    source_url=source_url,
+                    artifact_digest=artifact_digest,
+                    vcs_commit=vcs_commit,
+                    editable=editable,
+                    unverified=frozenset({*unverified, "version"}),
+                )
+                continue
+
+            try:
+                parsed_version = Version(raw_version)
+            except InvalidVersion:
+                unverified.add("version")
+                yield SkippedDependency(
+                    name,
+                    f"Package has invalid version and could not be audited: {name} ({raw_version})",
+                    raw_version=raw_version,
+                    location=locator,
+                    location_kind="lock",
+                    source=source,
+                    source_url=source_url,
+                    artifact_digest=artifact_digest,
+                    vcs_commit=vcs_commit,
+                    editable=editable,
+                    unverified=frozenset(unverified),
+                )
+                continue
+
+            yield ResolvedDependency(
+                name,
+                parsed_version,
+                location=locator,
+                location_kind="lock",
+                source=source,
+                source_url=source_url,
+                artifact_digest=artifact_digest,
+                vcs_commit=vcs_commit,
+                editable=editable,
+                unverified=frozenset(unverified),
+            )
+
+    def _identity_from_package(
+        self, package: dict
+    ) -> tuple[str, str | None, str | None, str | None, bool, set[str]]:
+        """
+        Extract recorded provenance from one PEP 751 package entry.
+
+        Returns ``(source, source_url, artifact_digest, vcs_commit, editable,
+        unverified)``. Absent information is recorded as unverified rather
+        than inferred from the package name.
+        """
+
+        source = SourceCategory.UNKNOWN.value
+        source_url: str | None = None
+        artifact_digest: str | None = None
+        vcs_commit: str | None = None
+        editable = False
+        unverified: set[str] = set()
+
+        vcs = package.get("vcs")
+        directory = package.get("directory")
+        archive = package.get("archive")
+
+        if isinstance(vcs, dict):
+            source = SourceCategory.VCS.value
+            url = vcs.get("url")
+            if isinstance(url, str):
+                source_url = url
+            commit = vcs.get("commit_id")
+            if isinstance(commit, str) and commit:
+                vcs_commit = commit
+            else:
+                unverified.add("vcs-commit")
+            if vcs.get("subdirectory"):
+                unverified.add("subdirectory")
+        elif isinstance(directory, dict):
+            editable = bool(directory.get("editable"))
+            source = (
+                SourceCategory.EDITABLE.value if editable else SourceCategory.DIRECTORY.value
+            )
+            path = directory.get("path")
+            if isinstance(path, str):
+                source_url = path
+            unverified.update({"version", "artifact-digest"})
+        elif isinstance(archive, dict):
+            url = archive.get("url")
+            if isinstance(url, str):
+                source_url = url
+            digest = archive.get("hash")
+            if digest is None:
+                digest = archive.get("hashes")
+            artifact_digest = self._normalize_hash(digest)
+            if is_public_artifact_url(source_url):
+                source = SourceCategory.PUBLIC_INDEX.value
+            elif source_url is not None:
+                source = SourceCategory.URL.value
+            if artifact_digest is None:
+                unverified.add("artifact-digest")
+        elif (artifacts := self._lock_artifacts(package)):
+            url, digest = artifacts[0]
+            source_url = url
+            artifact_digest = self._normalize_hash(digest)
+            if is_public_artifact_url(source_url):
+                source = SourceCategory.PUBLIC_INDEX.value
+            elif source_url is not None:
+                source = SourceCategory.URL.value
+            if artifact_digest is None:
+                unverified.add("artifact-digest")
+            if len(artifacts) > 1:
+                unverified.add("artifact-selection")
+        elif isinstance(package.get("url"), str):
+            source = SourceCategory.URL.value
+            source_url = package["url"]
+            unverified.add("artifact-digest")
+        elif isinstance(package.get("index"), str):
+            source_url = package["index"]
+            lowered = source_url.lower().rstrip("/")
+            if is_public_artifact_url(source_url) or lowered in {"pypi", "pypi.org"}:
+                source = SourceCategory.PUBLIC_INDEX.value
+            elif "://" in source_url:
+                source = SourceCategory.PRIVATE_INDEX.value
+            else:
+                source = SourceCategory.INDEX.value
+            unverified.add("artifact-digest")
+        else:
+            # Some locks only record the package name/version. Do not pretend
+            # that this came from a public index.
+            source = SourceCategory.UNKNOWN.value
+            unverified.update({"source", "artifact-digest"})
+
+        return source, source_url, artifact_digest, vcs_commit, editable, unverified
+
+    @staticmethod
+    def _lock_artifacts(package: dict) -> list[tuple[str, object]]:
+        """Return ``(url, hashes)`` for PEP 751 wheels/sdist entries."""
+
+        artifacts: list[dict] = []
+        wheels = package.get("wheels")
+        if isinstance(wheels, list):
+            artifacts.extend(wheel for wheel in wheels if isinstance(wheel, dict))
+        sdist = package.get("sdist")
+        if isinstance(sdist, dict):
+            artifacts.append(sdist)
+
+        result: list[tuple[str, object]] = []
+        for artifact in artifacts:
+            url = artifact.get("url")
+            if isinstance(url, str) and url:
+                result.append((url, artifact.get("hashes", artifact.get("hash"))))
+        return result
+
+    @staticmethod
+    def _normalize_hash(value: object) -> str | None:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+            if "=" in value and ":" not in value:
+                algorithm, _, digest = value.partition("=")
+                return f"{algorithm.lower()}:{digest}"
+            return value
+        if isinstance(value, dict):
+            for algorithm in ("sha512", "sha384", "sha256", "sha1", "md5"):
+                digest = value.get(algorithm)
+                if isinstance(digest, str) and digest:
+                    return f"{algorithm}:{digest}"
+        return None
 
     def fix(self, fix_version: ResolvedFixVersion) -> None:  # pragma: no cover
         """

@@ -10,7 +10,13 @@ from typing import Any, cast
 import pip_audit._fix as fix
 import pip_audit._service as service
 
-from .interface import VulnerabilityFormat
+from .interface import (
+    VulnerabilityFormat,
+    identity_dict,
+    is_enriched,
+    result_evidence,
+    result_status,
+)
 
 
 class JsonFormat(VulnerabilityFormat):
@@ -59,21 +65,57 @@ class JsonFormat(VulnerabilityFormat):
     def _format_dep(
         self, dep: service.Dependency, vulns: list[service.VulnerabilityResult]
     ) -> dict[str, Any]:
+        enriched = is_enriched(dep, vulns)
         if dep.is_skipped():
             dep = cast(service.SkippedDependency, dep)
-            return {
+            output = {
                 "name": dep.canonical_name,
                 "skip_reason": dep.skip_reason,
             }
+            if enriched:
+                output["status"] = result_status(vulns).value
+                raw_version = getattr(dep, "raw_version", None)
+                if raw_version is not None:
+                    output["version"] = raw_version
+                service_name = getattr(vulns, "service", None)
+                if service_name:
+                    output["service"] = service_name
+                identity = identity_dict(dep)
+                if identity is not None:
+                    output["identity"] = identity
+                evidence = result_evidence(vulns)
+                if evidence:
+                    output["evidence"] = list(evidence)
+                error = getattr(vulns, "error", None)
+                if error:
+                    output["error"] = error
+            return output
 
         dep = cast(service.ResolvedDependency, dep)
-        return {
+        output = {
             "name": dep.canonical_name,
             "version": str(dep.version),
-            "vulns": [self._format_vuln(vuln) for vuln in vulns],
+            "vulns": [self._format_vuln(vuln, enriched=enriched) for vuln in vulns],
         }
+        if enriched:
+            output["status"] = result_status(vulns).value
+            service_name = getattr(vulns, "service", None)
+            if service_name:
+                output["service"] = service_name
+            identity = identity_dict(dep)
+            if identity is not None:
+                output["identity"] = identity
+            evidence = result_evidence(vulns)
+            if evidence:
+                output["evidence"] = list(evidence)
+            error = getattr(vulns, "error", None)
+            if error:
+                output["error"] = error
+        return output
 
-    def _format_vuln(self, vuln: service.VulnerabilityResult) -> dict[str, Any]:
+    def _format_vuln(
+        self, vuln: service.VulnerabilityResult, *, enriched: bool = False
+    ) -> dict[str, Any]:
         vuln_json = {
             "id": vuln.id,
             "fix_versions": [str(version) for version in vuln.fix_versions],
@@ -82,6 +124,11 @@ class JsonFormat(VulnerabilityFormat):
             vuln_json["aliases"] = list(vuln.aliases)
         if self.output_desc:
             vuln_json["description"] = vuln.description
+        if enriched:
+            vuln_json["service"] = vuln.service
+            vuln_json["applicability"] = vuln.applicability
+            vuln_json["identity_scope"] = vuln.identity_scope
+            vuln_json["evidence_limitations"] = list(vuln.evidence_limitations)
         return vuln_json
 
     def _format_fix(self, fix_version: fix.FixVersion) -> dict[str, Any]:
